@@ -161,7 +161,7 @@ flush_cached_sections(EFI_HANDLE parent_image_handle)
 			continue;
 
 		reduction += 1;
-		CopyMem(&this_entry[1], &this_entry[0], sizeof(*this_entry) * (num_section_cache_entries - i - 1));
+		CopyMem(&this_entry[0], &this_entry[1], sizeof(*this_entry) * (num_section_cache_entries - i - 1));
 	}
 
 	ZeroMem(&section_cache[num_section_cache_entries - reduction],
