@@ -913,10 +913,6 @@ Pkcs7Verify (
     return FALSE;
   }
 
-  if (EVP_add_digest_alias (SN_sha1WithRSAEncryption, SN_sha1WithRSA) == 0) {
-    return FALSE;
-  }
-
   Status = WrapPkcs7Data (P7Data, P7Length, &Wrapped, &SignedData, &SignedDataSize);
   if (!Status) {
     return Status;
