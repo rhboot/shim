@@ -151,9 +151,6 @@ get_authenticode_pe_digest_algorithm(const UINT8 *der, UINTN der_size,
 		goto out;
 	nid = OBJ_obj2nid(oid);
 	switch (nid) {
-	case NID_sha1:
-		expected_size = SHA1_DIGEST_SIZE;
-		break;
 	case NID_sha256:
 		expected_size = SHA256_DIGEST_SIZE;
 		break;
@@ -285,12 +282,6 @@ check_db_cert_in_ram(EFI_SIGNATURE_LIST *CertList, UINTN dbsize,
 	}
 
 	switch (pe_digest_nid) {
-	case NID_sha1:
-		pe_hash = sha_list->sha1hash;
-		if (pe_digest_size != SHA1_DIGEST_SIZE)
-			return DATA_NOT_FOUND;
-		break;
-
 	case NID_sha256:
 		pe_hash = sha_list->sha256hash;
 		if (pe_digest_size != SHA256_DIGEST_SIZE)
@@ -471,12 +462,6 @@ check_denylist(WIN_CERTIFICATE_EFI_PKCS *cert, SHALIST *sha_list)
 		LogError(L"binary sha256hash found in vendor dbx\n");
 		return EFI_SECURITY_VIOLATION;
 	}
-	if (check_db_hash_in_ram(dbx, vendor_deauthorized_size, sha_list->sha1hash,
-				 SHA1_DIGEST_SIZE, EFI_CERT_SHA1_GUID, L"dbx",
-				 EFI_SECURE_BOOT_DB_GUID) == DATA_FOUND) {
-		LogError(L"binary sha1hash found in vendor dbx\n");
-		return EFI_SECURITY_VIOLATION;
-	}
 	if (cert &&
 	    check_db_cert_in_ram(dbx, vendor_deauthorized_size, cert, sha_list, L"dbx",
 				 EFI_SECURE_BOOT_DB_GUID) == DATA_FOUND) {
@@ -496,11 +481,6 @@ check_denylist(WIN_CERTIFICATE_EFI_PKCS *cert, SHALIST *sha_list)
 	if (check_db_hash(L"dbx", EFI_SECURE_BOOT_DB_GUID, sha_list->sha256hash,
 			  SHA256_DIGEST_SIZE, EFI_CERT_SHA256_GUID) == DATA_FOUND) {
 		LogError(L"binary sha256hash found in system dbx\n");
-		return EFI_SECURITY_VIOLATION;
-	}
-	if (check_db_hash(L"dbx", EFI_SECURE_BOOT_DB_GUID, sha_list->sha1hash,
-			  SHA1_DIGEST_SIZE, EFI_CERT_SHA1_GUID) == DATA_FOUND) {
-		LogError(L"binary sha1hash found in system dbx\n");
 		return EFI_SECURITY_VIOLATION;
 	}
 	if (cert &&
@@ -569,14 +549,6 @@ check_allowlist(WIN_CERTIFICATE_EFI_PKCS *cert, SHALIST *sha_list)
 			return EFI_SUCCESS;
 		} else {
 			LogError(L"check_db_hash(db, sha256hash) != DATA_FOUND\n");
-		}
-		if (check_db_hash(L"db", EFI_SECURE_BOOT_DB_GUID, sha_list->sha1hash, SHA1_DIGEST_SIZE,
-					EFI_CERT_SHA1_GUID) == DATA_FOUND) {
-			verification_method = VERIFIED_BY_HASH;
-			update_verification_method(VERIFIED_BY_HASH);
-			return EFI_SUCCESS;
-		} else {
-			LogError(L"check_db_hash(db, sha1hash) != DATA_FOUND\n");
 		}
 		if (cert && check_db_cert(L"db", EFI_SECURE_BOOT_DB_GUID, cert, sha_list)
 					== DATA_FOUND) {
@@ -719,9 +691,6 @@ verify_one_signature(WIN_CERTIFICATE_EFI_PKCS *sig, SHALIST *sha_list,
 
 #if defined(ENABLE_SHIM_CERT) || defined(VENDOR_CERT_FILE)
 	switch (pe_digest_nid) {
-		case NID_sha1:
-			hash_buffer = sha_list->sha1hash;
-			break;
 		case NID_sha256:
 			hash_buffer = sha_list->sha256hash;
 			break;
@@ -1051,7 +1020,6 @@ shim_verify(void *buffer, UINT32 size)
 	EFI_STATUS efi_status = EFI_SUCCESS;
 	PE_COFF_LOADER_IMAGE_CONTEXT context;
 	SHALIST sha_list;
-	UINT8 sha1hash[SHA1_DIGEST_SIZE];
 	UINT8 sha256hash[SHA256_DIGEST_SIZE];
 	UINT8 sha384hash[SHA384_DIGEST_SIZE];
 	UINT8 sha512hash[SHA512_DIGEST_SIZE];
@@ -1059,7 +1027,6 @@ shim_verify(void *buffer, UINT32 size)
 	if ((INT32)size < 0)
 		return EFI_INVALID_PARAMETER;
 
-	sha_list.sha1hash = sha1hash;
 	sha_list.sha256hash = sha256hash;
 	sha_list.sha384hash = sha384hash;
 	sha_list.sha512hash = sha512hash;
@@ -1099,14 +1066,13 @@ done:
 
 EFI_STATUS
 shim_hash(char *data, int datasize, PE_COFF_LOADER_IMAGE_CONTEXT *context,
-          UINT8 *sha256hash, UINT8 *sha1hash)
+          UINT8 *sha256hash, UINT8 *sha1hash __attribute__((unused)))
 {
 	EFI_STATUS efi_status;
 	UINT8 sha384hash[SHA384_DIGEST_SIZE];
 	UINT8 sha512hash[SHA512_DIGEST_SIZE];
 
 	SHALIST hashes = {
-		.sha1hash = sha1hash,
 		.sha256hash = sha256hash,
 		.sha384hash = sha384hash,
 		.sha512hash = sha512hash,
