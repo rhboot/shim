@@ -210,6 +210,11 @@ static BOOLEAN extract_tftp_info(CHAR8 *url, CONST CHAR8 *name)
 
 	while (name[template_len++] != '\0');
 	template = (CHAR8 *)AllocatePool((template_len + 1) * sizeof (CHAR8));
+	if (!template) {
+		console_print(L"Error allocating memory\n");
+		return FALSE;
+	}
+
 	translate_slashes((char *)template, (char *)name);
 
 	// to check against str2ip6() errors
