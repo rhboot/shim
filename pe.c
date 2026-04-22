@@ -662,7 +662,7 @@ handle_image (void *data, unsigned int datasize,
 	char *base, *end;
 	UINT32 size;
 	PE_COFF_LOADER_IMAGE_CONTEXT context;
-	unsigned int alloc_size;
+	uint64_t alloc_size;
 	int found_entry_point = 0;
 	UINT8 sha1hash[SHA1_DIGEST_SIZE];
 	UINT8 sha256hash[SHA256_DIGEST_SIZE];
@@ -755,8 +755,11 @@ handle_image (void *data, unsigned int datasize,
 	if (!*alloc_alignment)
 		*alloc_alignment = 4096;
 
-	alloc_size = ALIGN_VALUE(context.ImageSize + context.SectionAlignment,
-				 PAGE_SIZE);
+	if (checked_add(context.ImageSize, context.SectionAlignment, &alloc_size)) {
+		perror(L"Image allocation overflows size\n");
+		return EFI_UNSUPPORTED;
+	}
+	alloc_size = ALIGN_VALUE(alloc_size, PAGE_SIZE);
 	*alloc_pages = alloc_size / PAGE_SIZE;
 
 	efi_status = BS->AllocatePages(AllocateAnyPages, EfiLoaderCode,
@@ -903,6 +906,13 @@ handle_image (void *data, unsigned int datasize,
 			if (size > Section->SizeOfRawData)
 				size = Section->SizeOfRawData;
 
+			uint64_t end;
+			if (checked_add(Section->PointerToRawData, size, &end) ||
+			    end > datasize) {
+				perror(L"Section %d size overflows\n", i);
+				BS->FreePages(*alloc_address, *alloc_pages);
+				return EFI_UNSUPPORTED;
+			}
 			if (size > 0)
 				CopyMem(base, data + Section->PointerToRawData, size);
 

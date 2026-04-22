@@ -42,7 +42,7 @@ relocate_coff (PE_COFF_LOADER_IMAGE_CONTEXT *context,
 	UINT16 *Fixup16;
 	UINT32 *Fixup32;
 	UINT64 *Fixup64;
-	int size = context->ImageSize;
+	uint64_t size = context->ImageSize;
 	void *ImageEnd = (char *)orig + size;
 	int n = 0;
 
@@ -443,6 +443,11 @@ read_header(void *data, unsigned int datasize,
 		context->SectionAlignment = PEHdr->Pe32.OptionalHeader.SectionAlignment;
 		FileAlignment = PEHdr->Pe32.OptionalHeader.FileAlignment;
 		OptHeaderSize = sizeof(EFI_IMAGE_OPTIONAL_HEADER32);
+	}
+
+	if (context->SizeOfHeaders > datasize) {
+		perror(L"Size of Headers is invalid (%d)\n", context->SizeOfHeaders);
+		return EFI_UNSUPPORTED;
 	}
 
 	/*
