@@ -245,12 +245,12 @@
 	})
 #endif
 
-#define checked_div(dividend, divisor, quotient)                \
+#define checked_div(dividend, divisor, quotientp)               \
         ({                                                      \
-                bool _ret = True;                               \
+                bool _ret = 1;                                  \
                 if ((divisor) != 0) {                           \
-                        _ret = False;                           \
-                        (quotient) = (dividend) / (divisor);    \
+                        _ret = 0;                               \
+                        (*(quotientp)) = (dividend) / (divisor);\
                 }                                               \
                 _ret;                                           \
         })
