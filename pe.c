@@ -525,12 +525,7 @@ verify_sbat_section(char *SBATBase, size_t SBATSize)
 
 	if (SBATBase == NULL || SBATSize == 0) {
 		dprint(L"No .sbat section data\n");
-		/*
-		 * SBAT is mandatory for binaries loaded by shim, but optional
-		 * for binaries loaded outside of shim but verified via the
-		 * protocol.
-		 */
-		return in_protocol ? EFI_SUCCESS : EFI_SECURITY_VIOLATION;
+		return EFI_SECURITY_VIOLATION;
 	}
 
 	if (checked_add(SBATSize, 1, &sbat_size)) {
