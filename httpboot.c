@@ -793,7 +793,12 @@ httpboot_fetch_buffer (EFI_HANDLE image, VOID **buffer, UINT64 *buf_size,
 	if (!uri)
 		return EFI_NOT_READY;
 
+	efi_status = EFI_OUT_OF_RESOURCES;
 	next_loader = (CHAR8 *)AllocatePool((strlen((char *)name) + 1) * sizeof (CHAR8));
+	if (!next_loader) {
+		perror(L"Could not allocate memory: %r\n", efi_status);
+		goto error;
+	}
 	translate_slashes((char *)next_loader, (char *)name);
 
 	/* Create the URI for the next loader based on the original URI */
@@ -841,6 +846,8 @@ httpboot_fetch_buffer (EFI_HANDLE image, VOID **buffer, UINT64 *buf_size,
 error:
 	FreePool(uri);
 	uri = NULL;
+	if (next_loader)
+		FreePool(next_loader);
 	if (next_uri)
 		FreePool(next_uri);
 	if (hostname)
