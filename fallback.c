@@ -617,10 +617,11 @@ populate_stanza(CHAR16 *dirname, CHAR16 *filename UNUSED, CHAR16 *csv,
 		UINT16 **newbootentries, UINTN *nnewbootentries)
 {
 	CHAR16 *file = csv;
+	bool found_end = false;
 	VerbosePrint(L"CSV data: \"%s\"\n", csv);
 
 	UINTN comma0 = StrCSpn(csv, L",");
-	if (comma0 == 0)
+	if (comma0 == 0 || csv[comma0] == L'\0')
 		return EFI_INVALID_PARAMETER;
 	file[comma0] = L'\0';
 	VerbosePrint(L"filename: \"%s\"\n", file);
@@ -629,14 +630,18 @@ populate_stanza(CHAR16 *dirname, CHAR16 *filename UNUSED, CHAR16 *csv,
 	UINTN comma1 = StrCSpn(label, L",");
 	if (comma1 == 0)
 		return EFI_INVALID_PARAMETER;
+	if (label[comma1] == L'\0')
+		found_end = true;
 	label[comma1] = L'\0';
 	VerbosePrint(L"label: \"%s\"\n", label);
 
 	CHAR16 *arguments = csv + comma0 +1 + comma1 +1;
-	UINTN comma2 = StrCSpn(arguments, L",");
-	arguments[comma2] = L'\0';
-	/* This one is optional, so don't check if comma2 is 0 */
-	VerbosePrint(L"arguments: \"%s\"\n", arguments);
+	if (found_end || *arguments != L'\0') {
+		UINTN comma2 = StrCSpn(arguments, L",");
+		arguments[comma2] = L'\0';
+		/* This one is optional, so don't check if comma2 is 0 */
+		VerbosePrint(L"arguments: \"%s\"\n", arguments);
+	}
 
 	add_to_boot_list(dirname, file, label, arguments, newbootentries, nnewbootentries);
 
