@@ -634,7 +634,7 @@ EFI_STATUS verify_image(void *data, unsigned int datasize,
 #endif
 	tpm_log_pe((EFI_PHYSICAL_ADDRESS)(UINTN)data, datasize,
 		   (EFI_PHYSICAL_ADDRESS)(UINTN)context->ImageAddress,
-		   li->FilePath, sha1hash, 4);
+		   li->FilePath, 4);
 #ifdef REQUIRE_TPM
 	if (efi_status != EFI_SUCCESS) {
 		return efi_status;
@@ -729,7 +729,7 @@ handle_image (void *data, unsigned int datasize,
 #endif
 		tpm_log_pe((EFI_PHYSICAL_ADDRESS)(UINTN)data, datasize,
 			   (EFI_PHYSICAL_ADDRESS)(UINTN)context.ImageAddress,
-			   li->FilePath, sha1hash, 4);
+			   li->FilePath, 4);
 #ifdef REQUIRE_TPM
 		if (efi_status != EFI_SUCCESS) {
 			return efi_status;

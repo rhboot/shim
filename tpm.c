@@ -10,28 +10,7 @@ typedef struct {
 
 UINTN measuredcount = 0;
 VARIABLE_RECORD *measureddata = NULL;
-static BOOLEAN tpm_defective = FALSE;
 static BOOLEAN log_full_already_warned = FALSE;
-
-static BOOLEAN tpm_present(efi_tpm_protocol_t *tpm)
-{
-	EFI_STATUS efi_status;
-	TCG_EFI_BOOT_SERVICE_CAPABILITY caps;
-	UINT32 flags;
-	EFI_PHYSICAL_ADDRESS eventlog, lastevent;
-
-	if (tpm_defective)
-		return FALSE;
-
-	caps.Size = (UINT8)sizeof(caps);
-	efi_status = tpm->status_check(tpm, &caps, &flags,
-				       &eventlog, &lastevent);
-	if (EFI_ERROR(efi_status) ||
-	    caps.TPMDeactivatedFlag || !caps.TPMPresentFlag)
-		return FALSE;
-
-	return TRUE;
-}
 
 static EFI_STATUS tpm2_get_caps(efi_tpm2_protocol_t *tpm,
 				EFI_TCG2_BOOT_SERVICE_CAPABILITY *caps,
@@ -71,14 +50,12 @@ static BOOLEAN tpm2_present(EFI_TCG2_BOOT_SERVICE_CAPABILITY *caps,
 	return FALSE;
 }
 
-static EFI_STATUS tpm_locate_protocol(efi_tpm_protocol_t **tpm,
-				      efi_tpm2_protocol_t **tpm2,
+static EFI_STATUS tpm_locate_protocol(efi_tpm2_protocol_t **tpm2,
 				      BOOLEAN *old_caps_p,
 				      EFI_TCG2_BOOT_SERVICE_CAPABILITY *capsp)
 {
 	EFI_STATUS efi_status;
 
-	*tpm = NULL;
 	*tpm2 = NULL;
 	efi_status = LibLocateProtocol(&EFI_TPM2_GUID, (VOID **)tpm2);
 	/* TPM 2.0 */
@@ -97,13 +74,6 @@ static EFI_STATUS tpm_locate_protocol(efi_tpm_protocol_t **tpm,
 				memcpy(capsp, &caps, sizeof(caps));
 			return EFI_SUCCESS;
 		}
-	} else {
-		efi_status = LibLocateProtocol(&EFI_TPM_GUID, (VOID **)tpm);
-		if (EFI_ERROR(efi_status))
-			return efi_status;
-
-		if (tpm_present(*tpm))
-			return EFI_SUCCESS;
 	}
 
 	return EFI_NOT_FOUND;
@@ -168,10 +138,9 @@ static EFI_STATUS cc_log_event_raw(EFI_PHYSICAL_ADDRESS buf, UINTN size,
 
 static EFI_STATUS tpm_log_event_raw(EFI_PHYSICAL_ADDRESS buf, UINTN size,
 				    UINT8 pcr, const CHAR8 *log, UINTN logsize,
-				    UINT32 type, CHAR8 *hash)
+				    UINT32 type, bool is_pe_image)
 {
 	EFI_STATUS efi_status;
-	efi_tpm_protocol_t *tpm;
 	efi_tpm2_protocol_t *tpm2;
 	BOOLEAN old_caps;
 	EFI_TCG2_BOOT_SERVICE_CAPABILITY caps;
@@ -180,12 +149,11 @@ static EFI_STATUS tpm_log_event_raw(EFI_PHYSICAL_ADDRESS buf, UINTN size,
 	   extend the result into a specific CC MR like TCG's PCR. It could
 	   coexists with TCG's TPM 1.2 and TPM 2.
 	*/
-	efi_status = cc_log_event_raw(buf, size, pcr, log, logsize, type,
-				      (hash != NULL));
+	efi_status = cc_log_event_raw(buf, size, pcr, log, logsize, type, is_pe_image);
 	if (EFI_ERROR(efi_status))
 		return efi_status;
 
-	efi_status = tpm_locate_protocol(&tpm, &tpm2, &old_caps, &caps);
+	efi_status = tpm_locate_protocol(&tpm2, &old_caps, &caps);
 	if (EFI_ERROR(efi_status)) {
 #ifdef REQUIRE_TPM
 		perror(L"TPM logging failed: %r\n", efi_status);
@@ -213,7 +181,7 @@ static EFI_STATUS tpm_log_event_raw(EFI_PHYSICAL_ADDRESS buf, UINTN size,
 		event->Header.EventType = type;
 		event->Size = event_size;
 		CopyMem(event->Event, (VOID *)log, logsize);
-		if (hash) {
+		if (is_pe_image) {
 			/* TPM 2 systems will generate the appropriate hash
 			   themselves if we pass PE_COFF_IMAGE.  In case that
 			   fails we fall back to measuring without it.
@@ -226,64 +194,13 @@ static EFI_STATUS tpm_log_event_raw(EFI_PHYSICAL_ADDRESS buf, UINTN size,
 			}
 		}
 
-	        if (!hash || EFI_ERROR(efi_status)) {
+	        if (!is_pe_image || EFI_ERROR(efi_status)) {
 			efi_status = tpm2->hash_log_extend_event(tpm2,
 				0, buf, (UINT64) size, event);
 			if (efi_status == EFI_VOLUME_FULL) {
 				warn_first_log_full();
 				efi_status = EFI_SUCCESS;
 			}
-		}
-		FreePool(event);
-		return efi_status;
-	} else if (tpm) {
-		TCG_PCR_EVENT *event;
-		UINT32 eventnum = 0;
-		EFI_PHYSICAL_ADDRESS lastevent;
-
-		efi_status = LibLocateProtocol(&EFI_TPM_GUID, (VOID **)&tpm);
-		if (EFI_ERROR(efi_status))
-			return EFI_SUCCESS;
-
-		if (!tpm_present(tpm))
-			return EFI_SUCCESS;
-
-		event = AllocatePool(sizeof(*event) + logsize);
-
-		if (!event) {
-			perror(L"Unable to allocate event structure\n");
-			return EFI_OUT_OF_RESOURCES;
-		}
-
-		event->PCRIndex = pcr;
-		event->EventType = type;
-		event->EventSize = logsize;
-		CopyMem(event->Event, (VOID *)log, logsize);
-		if (hash) {
-			/* TPM 1.2 devices require us to pass the Authenticode
-			   hash rather than allowing the firmware to attempt
-			   to calculate it */
-			CopyMem(event->digest, hash, sizeof(event->digest));
-			efi_status = tpm->log_extend_event(tpm, 0, 0,
-				TPM_ALG_SHA, event, &eventnum, &lastevent);
-			if (efi_status == EFI_VOLUME_FULL) {
-				warn_first_log_full();
-				efi_status = EFI_SUCCESS;
-			}
-		} else {
-			efi_status = tpm->log_extend_event(tpm, buf,
-				(UINT64)size, TPM_ALG_SHA, event, &eventnum,
-				&lastevent);
-			if (efi_status == EFI_VOLUME_FULL) {
-				warn_first_log_full();
-				efi_status = EFI_SUCCESS;
-			}
-		}
-		if (efi_status == EFI_UNSUPPORTED) {
-			perror(L"Could not write TPM event: %r. Considering "
-			       "the TPM as defective.\n", efi_status);
-			tpm_defective = TRUE;
-			efi_status = EFI_SUCCESS;
 		}
 		FreePool(event);
 		return efi_status;
@@ -296,12 +213,12 @@ EFI_STATUS tpm_log_event(EFI_PHYSICAL_ADDRESS buf, UINTN size, UINT8 pcr,
 			 const CHAR8 *description)
 {
 	return tpm_log_event_raw(buf, size, pcr, description,
-				 strlen((char *)description) + 1, EV_IPL, NULL);
+				 strlen((char *)description) + 1, EV_IPL, false);
 }
 
 EFI_STATUS tpm_log_pe(EFI_PHYSICAL_ADDRESS buf, UINTN size,
 		      EFI_PHYSICAL_ADDRESS addr, EFI_DEVICE_PATH *path,
-		      UINT8 *sha1hash, UINT8 pcr)
+		      UINT8 pcr)
 {
 	EFI_IMAGE_LOAD_EVENT *ImageLoad = NULL;
 	EFI_STATUS efi_status;
@@ -328,7 +245,7 @@ EFI_STATUS tpm_log_pe(EFI_PHYSICAL_ADDRESS buf, UINTN size,
 	efi_status = tpm_log_event_raw(buf, size, pcr, (CHAR8 *)ImageLoad,
 				       sizeof(*ImageLoad) + path_size,
 				       EV_EFI_BOOT_SERVICES_APPLICATION,
-				       (CHAR8 *)sha1hash);
+				       true);
 	FreePool(ImageLoad);
 
 	return efi_status;
@@ -424,7 +341,7 @@ EFI_STATUS tpm_measure_variable(CHAR16 *VarName, EFI_GUID VendorGuid, UINTN VarS
 
 	efi_status = tpm_log_event_raw((EFI_PHYSICAL_ADDRESS)(intptr_t)VarLog,
 				       VarLogSize, 7, (CHAR8 *)VarLog, VarLogSize,
-				       EV_EFI_VARIABLE_AUTHORITY, NULL);
+				       EV_EFI_VARIABLE_AUTHORITY, false);
 
 	FreePool(VarLog);
 
@@ -439,10 +356,9 @@ EFI_STATUS
 fallback_should_prefer_reset(void)
 {
 	EFI_STATUS efi_status;
-	efi_tpm_protocol_t *tpm;
 	efi_tpm2_protocol_t *tpm2;
 
-	efi_status = tpm_locate_protocol(&tpm, &tpm2, NULL, NULL);
+	efi_status = tpm_locate_protocol(&tpm2, NULL, NULL);
 	if (EFI_ERROR(efi_status))
 		return EFI_NOT_FOUND;
 	return EFI_SUCCESS;
