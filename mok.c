@@ -754,8 +754,15 @@ mirror_mok_db(CHAR16 *name, EFI_GUID *guid, UINT32 attrs,
 		if (esl == NULL || pos >= esl_end_pos) {
 			UINT8 *nesl = FullData + pos;
 			dprint(L"esl:0x%llx->0x%llx\n", esl, nesl);
+
 			esl = (EFI_SIGNATURE_LIST *)nesl;
+			if (esl->SignatureListSize > FullDataSize)
+				break;
+
 			esl_end_pos = pos + esl->SignatureListSize;
+			if (esl_end_pos >= FullDataSize)
+				break;
+
 			dprint(L"pos:0x%llx->0x%llx\n", pos, pos + sizeof(*esl));
 			pos += sizeof(*esl);
 		}
