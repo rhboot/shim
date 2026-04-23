@@ -2646,7 +2646,7 @@ static EFI_STATUS check_mok_request(EFI_HANDLE image_handle)
 	return EFI_SUCCESS;
 }
 
-static EFI_STATUS setup_rand(void)
+static EFI_STATUS setup_rand_with_time(void)
 {
 	EFI_TIME time;
 	EFI_STATUS efi_status;
@@ -2667,6 +2667,61 @@ static EFI_STATUS setup_rand(void)
 		return EFI_ABORTED;
 
 	return EFI_SUCCESS;
+}
+
+static EFI_STATUS setup_rand_with_monotonic_counter(void)
+{
+	UINT64 count = 0;
+	EFI_STATUS efi_status;
+
+	efi_status = BS->GetNextMonotonicCount(&count);
+	if (efi_status != EFI_SUCCESS)
+		return EFI_ABORTED;
+
+	if (count == 0)
+		return EFI_ABORTED;
+
+	return EFI_SUCCESS;
+}
+
+static EFI_STATUS setup_rand_with_rng(void)
+{
+	EFI_STATUS efi_status;
+	UINT64 seed;
+	BOOLEAN status;
+	EFI_GUID rng_proto = EFI_RNG_PROTOCOL_GUID;
+	EFI_RNG_PROTOCOL *rng = NULL;
+
+	efi_status = BS->LocateProtocol(&rng_proto, NULL, (void **)&rng);
+	if (efi_status != EFI_SUCCESS)
+		return setup_rand_with_time();
+
+	efi_status = rng->GetRNG(rng, NULL, sizeof(seed), (UINT8 *)&seed);
+	if (efi_status != EFI_SUCCESS)
+		return setup_rand_with_time();
+
+	status = RandomSeed((UINT8 *) & seed, sizeof(seed));
+	if (!status)
+		return EFI_ABORTED;
+
+	return EFI_SUCCESS;
+}
+
+static EFI_STATUS setup_rand(void)
+{
+	EFI_STATUS efi_status;
+
+	efi_status = setup_rand_with_rng();
+	if (efi_status == EFI_SUCCESS)
+		return EFI_SUCCESS;
+
+	efi_status = setup_rand_with_monotonic_counter();
+	if (efi_status == EFI_SUCCESS)
+		return EFI_SUCCESS;
+
+	efi_status = setup_rand_with_time();
+
+	return efi_status;
 }
 
 EFI_STATUS efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE * systab)
