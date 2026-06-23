@@ -140,7 +140,7 @@ cleanup_sbat_section_entries(size_t n, struct sbat_section_entry **entries)
  * between EFI (AsciiStrDecimalToUintn()) and unit test (libc) builds.
  */
 static bool
-parse_generation(const CHAR8 *str, UINT16 *gen)
+parse_generation(const CHAR8 *str, UINT32 *gen)
 {
 	const CHAR8 *ptr = str;
 	UINTN val = 0;
@@ -169,7 +169,7 @@ parse_generation(const CHAR8 *str, UINT16 *gen)
 EFI_STATUS
 verify_single_entry(struct sbat_section_entry *entry, struct sbat_var_entry *sbat_var_entry, bool *found)
 {
-	UINT16 sbat_gen, sbat_var_gen;
+	UINT32 sbat_gen, sbat_var_gen;
 
 	if (strcmp((const char *)entry->component_name, (const char *)sbat_var_entry->component_name) == 0) {
 		dprint(L"component %a has a matching SBAT variable entry, verifying\n",
