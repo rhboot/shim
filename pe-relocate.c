@@ -27,6 +27,24 @@ ImageAddress (void *image, uint64_t size, uint64_t address)
 	return (void *)img_addr;
 }
 
+static UINT8
+pe_reloc_size(unsigned int reloc_type)
+{
+	switch (reloc_type) {
+	case EFI_IMAGE_REL_BASED_ABSOLUTE:
+		return 0;
+	case EFI_IMAGE_REL_BASED_HIGH:
+		return 2;
+	case EFI_IMAGE_REL_BASED_LOW:
+		return 2;
+	case EFI_IMAGE_REL_BASED_HIGHLOW:
+		return 4;
+	case EFI_IMAGE_REL_BASED_DIR64:
+		return 8;
+	}
+	return 0;
+}
+
 /*
  * Perform the actual relocation
  */
@@ -117,7 +135,18 @@ relocate_coff (PE_COFF_LOADER_IMAGE_CONTEXT *context,
 		}
 
 		while (Reloc < RelocEnd) {
+			UINT64 FixupOff, RelocEnd;
+			UINT8 RelocSize = pe_reloc_size((*Reloc) >> 12);
+
 			Fixup = FixupBase + (*Reloc & 0xFFF);
+			FixupOff = (UINT64)((uintptr_t)Fixup - (uintptr_t)data);
+
+			if (checked_add(FixupOff, RelocSize, &RelocEnd) ||
+			    RelocEnd > size) {
+				perror(L"Reloc %d entry overflows binary\n", n);
+				return EFI_UNSUPPORTED;
+			}
+
 			switch ((*Reloc) >> 12) {
 			case EFI_IMAGE_REL_BASED_ABSOLUTE:
 				break;
