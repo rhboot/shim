@@ -592,6 +592,16 @@ read_header(void *data, unsigned int datasize,
 		return EFI_UNSUPPORTED;
 	}
 
+	/*
+	 * Check that we have enough Data Directory entries to hold a
+	 * signature.
+	 */
+	if (context->NumberOfRvaAndSizes <= EFI_IMAGE_DIRECTORY_ENTRY_BASERELOC) {
+		perror(L"NumberOfRvaAndSizes (%u) does not cover SecDir/RelocDir\n",
+		       context->NumberOfRvaAndSizes);
+		return EFI_UNSUPPORTED;
+	}
+
 	context->PEHdr = PEHdr;
 
 	if (image_is_64_bit(PEHdr)) {
