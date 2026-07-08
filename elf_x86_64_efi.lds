@@ -62,6 +62,7 @@ SECTIONS
    *(COMMON)
    *(.rel.local)
   }
+
   . = ALIGN(4096);
   .reloc :
   {
@@ -95,9 +96,13 @@ SECTIONS
   _sbat_size = . - _sbat;
 
   . = ALIGN(4096);
+  _dynsym = .;
   .dynsym   : { *(.dynsym) }
+  _dynsym_end = .;
   . = ALIGN(4096);
+  _dynstr = .;
   .dynstr   : { *(.dynstr) }
+  _dynstr_end = .;
   . = ALIGN(4096);
   .ignored.reloc :
   {
