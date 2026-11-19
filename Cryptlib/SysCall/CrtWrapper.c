@@ -24,6 +24,25 @@ int
   IN  VOID  *Buffer2
   );
 
+char *
+strpbrk (
+  const char  *s,
+  const char  *accept
+  )
+{
+  int  i;
+
+  for ( ; *s != '\0'; s++) {
+    for (i = 0; accept[i] != '\0'; i++) {
+      if (*s == accept[i]) {
+        return (char *)s;
+      }
+    }
+  }
+
+  return NULL;
+}
+
 //
 // Duplicated from EDKII BaseSortLib for qsort() wrapper
 //

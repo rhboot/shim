@@ -7,7 +7,7 @@
  * https://www.openssl.org/source/license.html
  *
  */
-#include <stddef.h>
+
 #include "internal/hashfunc.h"
 
 ossl_unused uint64_t ossl_fnv1a_hash(uint8_t *key, size_t len)

@@ -1,6 +1,12 @@
 
 #pragma once
 
+#include <stdint.h>
+
+#ifndef MAX_INTN
+#define MAX_INTN ((INTN)INTPTR_MAX)
+#endif
+
 //
 // Status codes common to all execution phases
 //
