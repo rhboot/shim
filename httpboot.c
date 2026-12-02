@@ -211,6 +211,15 @@ generate_next_uri (CONST CHAR8 *current_uri, CONST CHAR8 *next_loader,
 		return EFI_INVALID_PARAMETER;
 	}
 
+	/*
+	 * The loader name is a file path such as "\grubx64.efi", which
+	 * translate_slashes() turns into "/grubx64.efi". The directory part
+	 * kept from current_uri already ends in '/', so drop any leading
+	 * separators to avoid requesting ".../dir//grubx64.efi".
+	 */
+	while (*next_loader == '/')
+		next_loader++;
+
 	/* Extract the path */
 	next_len = strlen((char *)next_loader);
 	while (*ptr != '\0') {
