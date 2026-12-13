@@ -287,12 +287,80 @@ static EFI_STATUS parseDhcp6(CONST CHAR8 *name)
 	return EFI_SUCCESS;
 }
 
+static CONST UINT8 *find_dhcp4_option(CONST UINT8 *opts, UINTN len,
+				      UINT8 code, UINTN *value_len)
+{
+	UINTN i = 0;
+
+	while (i < len) {
+		UINT8 tag = opts[i++];
+		UINTN size;
+
+		if (tag == 0)
+			continue;
+		if (tag == 255 || i == len)
+			break;
+		size = opts[i++];
+		if (size > len - i)
+			break;
+		if (tag == code) {
+			*value_len = size;
+			return opts + i;
+		}
+		i += size;
+	}
+	*value_len = 0;
+	return NULL;
+}
+
+static CONST UINT8 *dhcp4_bootfile(CONST EFI_PXE_BASE_CODE_PACKET *packet,
+				   UINTN *len)
+{
+	CONST EFI_PXE_BASE_CODE_DHCPV4_PACKET *pkt = &packet->Dhcpv4;
+	UINTN offset = offsetof(EFI_PXE_BASE_CODE_DHCPV4_PACKET, DhcpOptions);
+	CONST UINT8 *opts = packet->Raw + offset;
+	UINTN opts_len = sizeof(packet->Raw) - offset;
+	CONST UINT8 *overload_opt;
+	CONST UINT8 *file;
+	UINTN size;
+	UINT8 overload = 0;
+
+	/* Preserve support for replies with a BOOTP filename and no DHCP options. */
+	if (memcmp(&pkt->DhcpMagik, "\x63\x82\x53\x63", 4) != 0) {
+		*len = strnlen((const char *)pkt->BootpBootFile,
+			       sizeof(pkt->BootpBootFile));
+		return pkt->BootpBootFile;
+	}
+
+	overload_opt = find_dhcp4_option(opts, opts_len, 52, &size);
+	if (overload_opt && size == 1)
+		overload = overload_opt[0];
+
+	if (!(overload & 1) && pkt->BootpBootFile[0]) {
+		*len = strnlen((const char *)pkt->BootpBootFile,
+			       sizeof(pkt->BootpBootFile));
+		return pkt->BootpBootFile;
+	}
+
+	file = find_dhcp4_option(opts, opts_len, 67, &size);
+	if ((!file || !size) && (overload & 1))
+		file = find_dhcp4_option(pkt->BootpBootFile,
+					 sizeof(pkt->BootpBootFile), 67, &size);
+	if ((!file || !size) && (overload & 2))
+		file = find_dhcp4_option(pkt->BootpSrvName,
+					 sizeof(pkt->BootpSrvName), 67, &size);
+	*len = file ? strnlen((const char *)file, size) : 0;
+	return *len ? file : (CONST UINT8 *)"";
+}
+
 static EFI_STATUS parseDhcp4(CONST CHAR8 *name)
 {
 	CHAR8 *template;
 	INTN template_len = 0;
 	UINTN template_ofs = 0;
-	EFI_PXE_BASE_CODE_DHCPV4_PACKET* pkt_v4 = (EFI_PXE_BASE_CODE_DHCPV4_PACKET *)&pxe->Mode->DhcpAck.Dhcpv4;
+	EFI_PXE_BASE_CODE_PACKET *packet = &pxe->Mode->DhcpAck;
+	UINTN dir_len;
+	CONST UINT8 *dir = dhcp4_bootfile(packet, &dir_len);
 
 	while (name[template_len++] != '\0');
 	template = (CHAR8 *)AllocatePool((template_len + 1) * sizeof (CHAR8));
@@ -304,8 +372,10 @@ static EFI_STATUS parseDhcp4(CONST CHAR8 *name)
 		 * Proxy should not have precedence.  Check if DhcpAck
 		 * contained boot info.
 		 */
-		if(pxe->Mode->DhcpAck.Dhcpv4.BootpBootFile[0] == '\0')
-			pkt_v4 = &pxe->Mode->ProxyOffer.Dhcpv4;
+		if (!dir_len) {
+			packet = &pxe->Mode->ProxyOffer;
+			dir = dhcp4_bootfile(packet, &dir_len);
+		}
 	}
 
 	if(pxe->Mode->PxeReplyReceived) {
@@ -313,19 +383,19 @@ static EFI_STATUS parseDhcp4(CONST CHAR8 *name)
 		 * If we have no bootinfo yet search for it in the PxeReply.
 		 * Some mainboards run into this when the server uses boot menus
 		 */
-		if(pkt_v4->BootpBootFile[0] == '\0' && pxe->Mode->PxeReply.Dhcpv4.BootpBootFile[0] != '\0')
-			pkt_v4 = &pxe->Mode->PxeReply.Dhcpv4;
+		if (!dir_len) {
+			UINTN reply_len;
+			CONST UINT8 *reply = dhcp4_bootfile(&pxe->Mode->PxeReply, &reply_len);
+			if (reply_len) {
+				packet = &pxe->Mode->PxeReply;
+				dir = reply;
+				dir_len = reply_len;
+			}
+		}
 	}
 
-	INTN dir_len = strnlen((char *)pkt_v4->BootpBootFile, 127);
-	INTN i;
-	UINT8 *dir = pkt_v4->BootpBootFile;
-
-	for (i = dir_len; i >= 0; i--) {
-		if ((dir[i] == '/') || (dir[i] == '\\'))
-			break;
-	}
-	dir_len = (i >= 0) ? i + 1 : 0;
+	while (dir_len && dir[dir_len - 1] != '/' && dir[dir_len - 1] != '\\')
+		dir_len--;
 
 	full_path = AllocateZeroPool(dir_len + template_len);
 
@@ -335,7 +405,7 @@ static EFI_STATUS parseDhcp4(CONST CHAR8 *name)
 	}
 
 	if (dir_len > 0) {
-		strncpy((char *)full_path, (char *)dir, dir_len);
+		memcpy(full_path, dir, dir_len);
 		if (full_path[dir_len-1] == '/' && template[0] == '/')
 			full_path[dir_len-1] = '\0';
 		/*
@@ -351,7 +421,7 @@ static EFI_STATUS parseDhcp4(CONST CHAR8 *name)
 	if (dir_len == 0 && dir[0] != '/' && template[0] == '/')
 		template_ofs++;
 	strcat((char *)full_path, (char *)template + template_ofs);
-	memcpy(&tftp_addr.v4, pkt_v4->BootpSiAddr, 4);
+	memcpy(&tftp_addr.v4, packet->Dhcpv4.BootpSiAddr, 4);
 
 	FreePool(template);
 	return EFI_SUCCESS;
