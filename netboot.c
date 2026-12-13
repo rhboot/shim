@@ -336,21 +336,24 @@ static CONST UINT8 *dhcp4_bootfile(CONST EFI_PXE_BASE_CODE_PACKET *packet,
 	if (overload_opt && size == 1)
 		overload = overload_opt[0];
 
-	if (!(overload & 1) && pkt->BootpBootFile[0]) {
+	/* PXE 2.1 section 2.4.10 gives option 67 precedence over the header. */
+	file = find_dhcp4_option(opts, opts_len, 67, &size);
+	if ((!file || !size || !file[0]) && (overload & 1))
+		file = find_dhcp4_option(pkt->BootpBootFile,
+					 sizeof(pkt->BootpBootFile), 67, &size);
+	if ((!file || !size || !file[0]) && (overload & 2))
+		file = find_dhcp4_option(pkt->BootpSrvName,
+					 sizeof(pkt->BootpSrvName), 67, &size);
+	*len = file ? strnlen((const char *)file, size) : 0;
+	if (*len)
+		return file;
+
+	if (!(overload & 1)) {
 		*len = strnlen((const char *)pkt->BootpBootFile,
 			       sizeof(pkt->BootpBootFile));
 		return pkt->BootpBootFile;
 	}
-
-	file = find_dhcp4_option(opts, opts_len, 67, &size);
-	if ((!file || !size) && (overload & 1))
-		file = find_dhcp4_option(pkt->BootpBootFile,
-					 sizeof(pkt->BootpBootFile), 67, &size);
-	if ((!file || !size) && (overload & 2))
-		file = find_dhcp4_option(pkt->BootpSrvName,
-					 sizeof(pkt->BootpSrvName), 67, &size);
-	*len = file ? strnlen((const char *)file, size) : 0;
-	return *len ? file : (CONST UINT8 *)"";
+	return (CONST UINT8 *)"";
 }
 
 static EFI_STATUS parseDhcp4(CONST CHAR8 *name)
