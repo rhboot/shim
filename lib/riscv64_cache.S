@@ -11,5 +11,12 @@
 .globl		__riscv_flush_icache
 .type		__riscv_flush_icache, %function
 __riscv_flush_icache:
+    # Enable the zifencei extention explicitly. This extension is
+    # the one defining the fence.i instruction used below, and is
+    # mandated by RV64GC but not by RVA23U64. We can't build for
+    # RVA23U64 without doing this; RV64GC builds are unaffected.
+    .option push
+    .option arch, +zifencei
     fence.i
+    .option pop
     ret
