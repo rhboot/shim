@@ -674,7 +674,11 @@ handle_image (void *data, unsigned int datasize,
 					   parent_verified);
 
 		if (EFI_ERROR(efi_status)) {
-			if (verbose || in_protocol)
+			/* LoadImage() callers may recover from a failed probe. */
+			if (in_protocol)
+				return efi_status;
+
+			if (verbose)
 				console_print(L"Verification failed: %r\n", efi_status);
 			else
 				console_error(L"Verification failed", efi_status);
